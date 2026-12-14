@@ -1,0 +1,273 @@
+% Compile with: latexmk -pdf -halt-on-error main.tex   (pdfLaTeX + BibTeX)
+% A4, one column, ~3 cm margins, 10 pt serif, near-single spacing, bold black headings.
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage[hmargin=30mm,vmargin=28mm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[section]{placeins}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf,justification=raggedright,singlelinecheck=false}
+\setlength{\emergencystretch}{1em}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+\renewcommand{\floatpagefraction}{0.8}
+
+\title{\fontsize{16}{19}\selectfont\textbf{Added vessel-passage energy from minute-level third-octave data: a compliant estimator, real-recording controls, and a validation--leaderboard gap}}
+\author{Daniel Wanjala\\
+  \small Zindi username: \textbf{MadScie254} \quad Nairobi, Kenya}
+\date{}
+
+\begin{document}
+\raggedright
+\maketitle
+
+\begin{abstract}
+\noindent Zindi's Underwater Vessel Noise Challenge scores a model on \emph{synthetic} test windows: real South African (SA) background measurements plus a controlled vessel-passage addition whose linear-energy share is known. We ask (i)~how much of that share a fixed, window-independent procedure can recover, (ii)~how such a procedure behaves on \emph{real, unlabelled} SA recordings from sites it never saw, and (iii)~whether our own validation predicts the leaderboard. Using 1,715,779 released minute records at ten sites we give a relative (export-dB, uncalibrated) activity map and then build an estimator trained only on permitted data: released SA backgrounds, declared VTUAD~v1.3.2 vessel clips (CC~BY~4.0) and declared physics spectra. Under a site$\times$vessel held-out design the best recipes score $1-\mathrm{RMSE}\approx0.88$ against $0.78$ for a constant share of $0.1$, and our best public score is $0.8094$ (v13; starter benchmark $0.7539$; rank 261 on 10~Dec). On 4,085 real windows from held-out sites the model flags 12.0\% of windows (cluster-bootstrap 95\% CI 8.7--15.5\%), but the rate ranges from 0.5\% (Bird Island) to 75\% (St~Francis); a band-shuffle control removes its skill while a minute-shuffle control does not, so it is driven by spectral shape, not temporal structure. Two later improvements---a physically richer mixer with CPA geometry and propagation loss (v7) and a larger vessel pool (v9)---did not transfer: v7 was worse on our own validation and v9 was better on it but \emph{lower} on the public leaderboard (0.7857 vs 0.7971). A convolutional network on a simulator rebuilt from the official description (v10) failed more clearly (public $0.6731$, below the constant benchmark). A pessimistic validation in which background recordings already contain uncontrolled vessel passages (BUSY) reproduces the public ranking, including this failure: such passages add energy to the denominator but not to the numerator, so models trained on clean backgrounds count them as added energy. Training on busy backgrounds and combining gradient-boosting models gave v12 ($0.8093$) and v13 ($0.8094$), our best public scores. We report these results as evidence that validation on self-made mixtures is a weak guide to the organisers' additions unless it includes the failure mode that matters. We also disclose that v3--v9, including v6 ($0.7971$), used generator settings estimated from \texttt{Test.csv} input statistics, which is doubtful under the rules; v10 onward uses a-priori settings. No claim is made about vessel counts, size classes, calibrated pressure or ship identity.
+\end{abstract}
+
+\section*{1. Research question}
+Can a fixed statistical procedure, trained without matching test windows to source recordings, (i)~estimate the fraction of a 15-minute window's linear energy that comes from a controlled passage-reference addition, and (ii)~describe, with honest uncertainty, where and when the released SA archive is relatively active in vessel-sensitive bands? An answer helps an acoustic researcher separate total received energy from an inferred added-passage contribution, while keeping unlabelled background (which may contain natural vessels) out of the ``negative'' class.
+
+\section*{2. Data}
+\paragraph{South African measurements (released).}
+1,715,779 minute records at ten permitted sites (Table~\ref{tab:sites}, Figure~\ref{fig:map}a) in 25 decidecade bands, 31.6--7943.3~Hz. Levels are in the export dB convention; absolute calibration is unverified, so everything is reported as \emph{relative activity}, never as $\mu$Pa. Richards Bay has 653 rows with a $-156.5$~dB sentinel, treated as missing. Station~13 (Saldanha Bay) has two unresolved candidate coordinates; both are plotted. Timestamps are the export clock, not verified UTC, so diurnal curves (Appendix) are descriptive of the archive only. Cape Recife and Riy Banks are $\sim$12-minute bursts and are placed in a 15-minute canvas with three missing minutes.
+
+\paragraph{External vessel sources (declared).}
+(a)~VTUAD v1.3.2~\cite{yuan2026vtuad} (DOI 10.5281/zenodo.23037895, CC~BY~4.0, derived from Ocean Networks Canada): 13 clips (2 pilot-vessel, 5 tanker, 6 sailing) for v3--v7, plus 64 further clips from other classes of the same release for v9 (cargo 12, passenger 12, tug 12, fishing 8, pleasure craft 8, other 6, dredger 4, rescue 2), a seeded random subset fetched by HTTP range reads. From v10 onward we use all 509 strict-interval vessel clips of the same v1.3.2 release. The audio comes from Ocean Networks Canada hydrophones in the Strait of Georgia, so vessel types, ranges and propagation differ from the SA coast (a limitation, \S8). All were converted with the organisers' \texttt{minute\_band\_power} routine. (b)~Analytic physics families (12 simple spectra; 24 in v7/v9) documented in code. HearMyShip~\cite{obradovic2024hearmyship,shipton2025hearmyship} (CC0) was permitted but not used. \texttt{Test.csv} is used only for frozen inference and format checks.
+
+\paragraph{Compliance.}
+Following staff guidance on the competition forum, we never match test windows to released SA recordings to recover a hidden background or passage; one frozen procedure is applied to every window independently. Only the data above are used. All scales, thresholds, blend weights and shrinks were chosen on our own validation mixtures, not on \texttt{Test.csv} or on leaderboard scores. Four disclosures: (1)~at an early stage (v2, 3~Dec) we ran a diagnostic asking whether any \texttt{Test.csv} minute duplicates a released SA minute (exact, 1~dB-rounded, constant-offset and nearest-neighbour comparisons over 21,766 complete test minutes); there were no matches, nothing was recovered, and we did no further matching afterwards; (2)~the design of v3 was informed by the public scores of two earlier hard-gated detectors (v2: 0.7443, below the benchmark) and by comparing unlabelled \texttt{Test.csv} feature statistics with SA windows to see which patterns the v2 gate rejected (\texttt{Test.csv} has no labels); (3)~public scores also motivated building the more conservative v5/v6 recipes (\S6). Parameters themselves were always tuned on validation mixtures. (4)~A further disclosure, found in our audit on 9~Dec: the v3--v9 training mixer, including the mixer behind v6 (public $0.797143725$), sets the probability that a window's first or last minute is missing to $0.42$ and $0.067$, and the probability of no addition to $0.62$. These values were estimated earlier from input statistics of \texttt{Test.csv}. Staff ruled that \texttt{Test.csv} is for inference only and that generators must not be tuned to the test distribution (forum thread 35368), so the compliance of v3--v9 is doubtful, even though no labels were involved. From v10 onward we replaced these settings with a-priori values chosen without looking at the test data ($0.25$ for each edge minute, $0.5$ for no addition). v11A is the v6 recipe rebuilt with these a-priori settings; it has not been uploaded. In our site-held-out validation, switching v6's lineage to the a-priori settings lowered its score by about $0.01$ on the old mixer.
+
+\begin{table}[t]
+\centering
+\caption{Released SA sites. Mid-high (100~Hz--8~kHz) medians are relative export dB. QC: duration $\ge 55$~s and a finite mid-high level.}
+\label{tab:sites}
+{\scriptsize
+\begin{tabular}{lrrrrrr}
+\toprule
+Site & Rows & QC & Recorders & Mid-high median & $p_{10}$--$p_{90}$ & Export span \\
+\midrule
+Richards Bay & 1,001,174 & 984,846 & 3 & 74.9 & 55.1--88.7 & 2017--2024 \\
+Durban & 44,640 & 44,640 & 1 & 75.1 & 64.5--88.0 & Oct--Dec 2025 \\
+Cape Recife & 5,928 & 5,928 & 1 & 74.5 & 69.9--80.7 & Mar 2024 \\
+Bird Island & 47,552 & 47,520 & 2 & 90.7 & 86.9--99.8 & 2022--2024 \\
+St Croix & 250,717 & 250,587 & 3 & 82.9 & 71.1--94.4 & 2022--2025 \\
+Riy Banks & 4,121 & 4,121 & 1 & 80.6 & 77.7--83.7 & Mar--Apr 2024 \\
+St Francis & 169,488 & 169,487 & 1 & 87.9 & 80.4--99.8 & 2015--2018 \\
+Fish Hoek & 53,767 & 52,753 & 2 & 67.2 & 61.9--75.6 & 2016--2021 \\
+Sea Point & 3,660 & 3,660 & 1 & 59.3 & 48.8--68.3 & 11--13 Oct 2018 \\
+Saldanha Bay & 134,732 & 134,704 & 2 & 67.0 & 59.7--82.6 & 2022--2023 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section*{3. Target and energy-share physics}
+With band level $L$ in dB, band energy is $E=10^{L/10}$ (mean-square pressure, not amplitude). For incoherent sources energies add, so a window of $T{=}15$ minutes and $B{=}25$ bands containing background $E_{\mathrm{bg}}$ and an added passage $E_{\mathrm{add}}$ has observed energy $E_{\mathrm{mix}}=E_{\mathrm{bg}}+E_{\mathrm{add}}$, and the scored target is
+\begin{equation}
+ s \;=\; \frac{\sum_{t,b\in\mathcal{O}} E_{\mathrm{add}}(t,b)}{\sum_{t,b\in\mathcal{O}} E_{\mathrm{mix}}(t,b)} \in[0,1],
+\end{equation}
+over the observed minute--band cells $\mathcal{O}$. Averaging in the dB domain would be wrong because dB values are not additive; all our unmixing is in linear energy. Staff clarified that $s=0$ means no passage was added (natural vessels may still be present), that the 15-minute span is an observation window rather than a fixed passage length, and that the reference may itself contain ambient sound. The metric is $1-\mathrm{RMSE}$ of $s$; the starter's constant $0.1$ scores $0.7539$ on the public split, which implies a public label RMSE about $0.1$ of $0.246$.
+
+\section*{4. Method}
+\paragraph{Training mixtures.}
+A background is a real 15-minute SA window; a vessel source is a VTUAD clip or a physics spectrum. A mixture applies random gain, spectral tilt, edge clipping (a passage may start before or end after the window), test-like missing edge minutes and 0.1~dB quantisation, then labels $s$ with Eq.~(1). About 63\% of mixtures have $s=0$ and the label mean is $\approx0.13$.
+
+\paragraph{v3: soft unmixing.}
+A per-band background is interpolated in dB through quieter minutes (20th-percentile fallback). The nonnegative linear residual is reconstructed by a mid/high-weighted rank-1 SVD (low bands down-weighted so ambient low-frequency energy does not dominate). Spectral fractions, tilt, explained-variance ratios, onset jump, duration and edge flags (22 features) feed a logistic model of $P(\text{addition})$; the share is $\hat s=\mathbf 1[P\ge t]\,\alpha P\hat s_{\mathrm{rank1}}$.
+
+\paragraph{v4--v6: ensemble and recalibration.}
+LightGBM, XGBoost and CatBoost regressors on the same 22 features, averaged, with a validation floor $t=0.10$ (v4). Because validation underrates domain shift, v5 multiplies the ensemble share by $k=0.85$ and v6 shrinks toward a prior, $\hat s=c+k(\hat s_{\mathrm{ens}}-c)$ with $c=0.15$, $k=0.75$, zeroed below $0.05$; all parameters minimise RMSE on site$\times$vessel out-of-fold mixtures.
+
+\paragraph{v7 (negative result): physically richer mixer.}
+Passages follow a closest-point-of-approach geometry $r(t)=\sqrt{r_{\mathrm{cpa}}^2+v^2(t-t_{\mathrm{cpa}})^2}$ with $r_{\mathrm{cpa}}\sim\log U(150\,\mathrm{m},6\,\mathrm{km})$, $v\sim U(1.5,10)$~m/s, geometric spreading $k\log_{10}r$ ($k\sim U(10,20)$), Thorp absorption~\citep{thorp1967}, a soft Lloyd-mirror term on half the passages, 12\% two-vessel mixes and a more diverse share prior. A model with 28 extra envelope features is trained on it.
+
+\paragraph{v9: larger source pool and blend.}
+The vessel pool grows to 77 VTUAD clips + 24 physics families (101 sources, each held out by source in cross-validation); features are the union of the 22 v4 and 28 extra per-window features; two-seed bagged GBMs (V9F). The final share is $w\cdot\mathrm{BASE}+(1-w)\cdot\mathrm{V9F}$ (BASE = v6-style) followed by the v6-family shrink, with $w$ and the shrink tuned nested on out-of-fold mixtures ($w=0.4$, $(c,k,t)=(0.05,0.80,0.05)$ for seed 2027; $w=0.15$, $(0.10,0.80,0.10)$ for seed 3031); the uploaded file is the mean of the two seeds, clipped to $[0,1]$.
+
+\paragraph{v10: simulator from the official description, CNN.}
+v10 rebuilt the training mixer from the organisers' description: all 509 VTUAD v1.3.2 strict-interval clips (whole-clip energy including ambient sound, as thread 36438 allows), varied passage trajectories and a smooth random channel filter, with the a-priori missingness and no-addition priors. A small residual CNN reads each window as a $15\times25$ grid with three channels (level relative to the window median, level relative to the band median, observation mask) and regresses the share. The uploaded file (\texttt{sub\_v10\_cnn9s7.csv}) is one CNN trained on all released sites and all clips.
+
+\paragraph{v11B, v12, v13: busy-background training.}
+\emph{Busy backgrounds.} After the v10 result (\S7) we added training mixers (BTRAIN, BTRAIN2, BTRAIN3, BTRAIN5) in which a share of the SA backgrounds already contain one or two uncontrolled vessel passages, built from declared VTUAD clips with varied trajectories and channels. Following staff thread 36438, the numerator is only the controlled addition, so these pre-existing passages count in the denominator only and the label stays the share of the controlled addition. All missingness and no-addition settings are the a-priori values above. BTRAIN3/BTRAIN5 also use a low-share prior, and BTRAIN5 adds a training-only station augmentation (spectral tilt and per-band offsets).
+\emph{Models.} LightGBM regressors on 582 per-window relative-dB features, trained either on one mixer or on a \emph{union} of mixers (one model fitted to pooled mixtures from clean and busy training mixers).
+\emph{v11B} (prepared, not uploaded) averages LightGBM trained on OLD\_A (the old mixer with a-priori priors) and on BTRAIN, then applies $\hat s = 0.10+0.55(\hat s_{\mathrm{raw}}-0.10)$.
+\emph{v12}: $\hat s_{\mathrm{raw}} = 0.5\,[0.25\,M_{\mathrm{OLD\_A}} + 0.25\,M_{\mathrm{BTRAIN}} + 0.5\,\overline{M_{\mathrm{BTRAIN3}}}] + 0.5\,U_1$, where $U_1$ is one LightGBM on the union of OLD\_A, BTRAIN and two BTRAIN3 draws (150k mixtures), and the bar is a two-seed mean. Then $\hat s = 0.20+0.80(\hat s_{\mathrm{raw}}-0.20)$, set to $0$ if $\hat s_{\mathrm{raw}}<0.03$.
+\emph{v13}: $\hat s_{\mathrm{raw}} = 0.25\,\hat s_{\mathrm{raw}}^{\mathrm{v12}} + 0.5\,U_4 + 0.25\,\overline{M_{\mathrm{BTRAIN5}}}$, where $U_4$ is the mean of three LightGBM seeds on the union of OLD\_A, BTRAIN and BTRAIN5 (two data draws each, 240k mixtures); then $\hat s = 0.20+0.90(\hat s_{\mathrm{raw}}-0.20)$, set to $0$ below $0.03$.
+All weights and shrink rules were chosen on our own site-held-out validation only, selecting on the mean of the STRESS and BUSY simulators (defined in \S7) with nested site folds; nothing was taken from \texttt{Test.csv}, and no test window was matched to a recording.
+
+\paragraph{Baselines and controls.}
+Received-energy baseline: the energy above the window's median minute in the 100~Hz--8~kHz bands as a fraction of window energy (a natural ``share'' computable without any model). Constant $0.1$ is the starter. Controls: (a)~\emph{minute shuffle} (permute the 15 minutes), (b)~\emph{band shuffle} (permute the 25 bands). No AIS is used anywhere, so no AIS ablation applies.
+
+\section*{5. Validation design}
+\textbf{Site$\times$vessel GroupKFold.} Five folds hold out two sites each (Sea Point + Saldanha; Richards Bay + Cape Recife; Durban + Riy Banks; Bird Island + Fish Hoek; St Croix + St Francis) and, simultaneously, one fifth of the vessel sources. Training mixtures therefore never contain the validation fold's backgrounds \emph{or} its vessels. \textbf{Nested tuning:} blend weight and shrink are tuned on four folds and scored on the fifth. \textbf{Sizes and seeds:} v9 uses 24,000 mixtures per seed per mixer (seeds 2027 and 3031); v5/v6 used 20,000 mixtures with 4,030 doubly held-out windows. Mixtures are synthetic, so ``window identifiers'' refer to a (site, background window, source) draw reproducible from the seed; the real windows of \S6 are listed in \texttt{reports/real\_eval/real\_window\_predictions.csv}.
+
+\emph{A correction to earlier drafts.} Our first v3/v4 validation (3,500 mixtures, $1-\mathrm{RMSE}$ 0.866 and 0.923) drew validation backgrounds from the same sites as training; it was \emph{not} site-held-out and is optimistic. We no longer use it.
+
+\section*{6. Results}
+\paragraph{Synthetic task: validation versus public leaderboard.}
+Table~\ref{tab:val} puts every recipe on one protocol (site$\times$vessel, old mixer, 24,000 mixtures per seed). Validation columns are \emph{refits} of each recipe on these mixtures, not the exact models behind the uploaded files, which were fit earlier on 9,000--20,000 mixtures. Validation orders v3 $<$ v4 $<$ v5 $\approx$ v6 as the public score does, and the shrinks that help the shifted hold-out fold (St Croix + St Francis: v4 0.812, v5 and v6 0.831) are also the models that gained about 0.02 on the public split. Public scores did influence one \emph{design} choice: after v3 and v4 scored 0.758 and 0.776 against validation $\approx0.85$--$0.88$, we decided to build more conservative v5/v6 recipes; their parameters were still tuned on validation only. v6 remained our best public score until v12 and v13 (Table~\ref{tab:public}).
+
+\begin{table}[t]
+\centering
+\caption{Validation (site$\times$vessel held out, 5 folds, seeds 2027 / 3031, $1-\mathrm{RMSE}$) versus public leaderboard ($\sim$30\% of test; 1,500 windows in total). ``Nested'' = tuned on 4 folds, scored on the 5th. The v9 pooled column is tuned in place. Public scores are single uploads; no confidence interval is available.}
+\label{tab:val}
+\input{table_validation_vs_public.tex}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Public leaderboard scores ($1-\mathrm{RMSE}$) of all our scored submissions, copied from the submission log. v11A and v11B were prepared but not uploaded. IDs are Zindi submission IDs where recorded in the log.}
+\label{tab:public}
+{\small
+\begin{tabular}{llcl}
+\toprule
+Version & File & Public & Zindi ID \\
+\midrule
+Constant 0.1 (benchmark) & --- & 0.753867825 & --- \\
+v1 LightGBM & \texttt{sub\_v1.csv} & 0.713556584 & --- \\
+v2 gated unmix & \texttt{sub\_v2.csv} & 0.7443 & --- \\
+v3 soft unmix + logistic gate & \texttt{sub\_v3\_unmix.csv} & 0.758034479 & \texttt{TKJnZRK9} \\
+v4 GBM ensemble + floor & \texttt{sub\_v4\_ensemble.csv} & 0.775560695 & \texttt{u8xjXN5a} \\
+v5 shrink $k=0.85$ & \texttt{sub\_v5\_blend.csv} & 0.795777529 & \texttt{QRcZcTeE} \\
+v6 shrink to prior & \texttt{sub\_v6\_recal.csv} & 0.797143725 & \texttt{vF2w7NeL} \\
+v9 blend & \texttt{sub\_v9\_blend.csv} & 0.78564994 & \texttt{XWhJp83E} \\
+v10 CNN & \texttt{sub\_v10\_cnn9s7.csv} & 0.673134678 & \texttt{9UPFwyqw} \\
+v12 busy-background union & \texttt{sub\_v12\_busy\_union.csv} & 0.809275019 & \texttt{AVX13dj9} \\
+v13 augmented union & \texttt{sub\_v13\_aug\_union.csv} & \textbf{0.809408721} & \texttt{9MMD5CpW} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Controls on the synthetic task.}
+On 12,000 mixtures with site-held-out backgrounds, constant $0.1$ scores $0.778$, the received-energy-excess baseline $0.577$, and the ensemble with the $0.10$ floor $0.887$; AUC for ``addition present'' is $0.940$ (ensemble) versus $0.780$ (baseline). Shuffling the \emph{minutes} leaves the score essentially unchanged ($0.886$, AUC $0.938$); shuffling the \emph{bands} reduces it to $0.781$ (AUC $0.792$), i.e.\ to the constant. The model's skill is therefore carried by spectral composition, consistent with the feature gains in Figure~\ref{fig:resp}b (high-frequency fraction 38\% of LightGBM split gain, then rank-1 share 14\%, raw share 7\%, mid fraction 7\%). The model does \emph{not} exploit when within the window energy appears; a temporal ablation of the residual features would be needed to say more.
+
+\paragraph{Real, unlabelled SA recordings (held-out sites).}
+For each fold, models were trained on mixtures whose backgrounds exclude the fold's sites and applied to real windows from those sites: 4,085 random, non-overlapping, contiguous, QC-passing windows (up to 600 per site; 250 for burst sites, which had only 76 and 53 windows available), spanning 884 recorder-days. Because these windows have no vessel labels, ``flagged'' means predicted share $\ge0.10$ after the floor; it is not a detection of a vessel and unflagged windows are not confirmed negatives. Intervals are 95\% cluster-bootstrap over recorder-days to respect repeated observations.
+
+\begin{table}[t]
+\centering
+\caption{Response of the frozen-recipe model on real SA windows from held-out sites (percent of windows flagged, i.e.\ predicted share $\ge0.10$). Controls: minutes or bands shuffled within each window. Baseline: energy above the window median $\ge0.10$ of window energy. $\rho$: Spearman correlation between model share and baseline share. Recorder-days counts distinct (recorder, day) pairs.}
+\label{tab:real}
+\input{table_real_response.tex}
+\end{table}
+
+Pooled, the model flags 12.0\% of windows (8.7--15.5\%); excluding St Francis and Riy Banks it flags 4.1\% of 3,612 windows. At the quiet-to-moderate sites the rate is 0.5--9.2\%, whereas St Francis (74.8\%, a loud, variable site and part of the weakest validation fold) and Riy Banks (49.1\%, 53 windows, burst canvas) are flagged so often that the response is more plausibly domain shift or non-vessel high-frequency energy than vessels (not tested). The received-energy baseline is non-selective (67.4\% of windows exceed $0.10$ and its synthetic score is below the constant), and the band-shuffle control raises the flag rate at most sites (e.g.\ Bird Island 0.5\%$\rightarrow$52\%) (probably because shuffling moves loud low-band energy into high bands; not tested): the model's response depends on spectral structure. At Cape Recife and Riy Banks, $\rho<0$ with $n<80$ windows is not interpretable.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig01_station_map_relative_activity.png}
+  \caption{(a)~Median mid-high relative level per site (export dB; working coordinates; not a calibrated pressure field). (b)~Fraction of real windows flagged by the model at the same sites (Table~\ref{tab:real}); this is the model's \emph{response} to unlabelled data, not a vessel density. Sites 3, 4, 5, 6 lie within about 0.6$^\circ$ longitude of each other; site 13's alternative position is dashed. No spatial interpolation was performed, so no interpolation validation applies.}
+  \label{fig:map}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig09_site_response_and_features.png}
+  \caption{(a)~Per-site flag rate of the model on held-out-site real windows with 95\% cluster-bootstrap intervals, the two shuffle controls and the received-energy baseline. (b)~Feature importance (share of LightGBM split gain, mean of five fold models; feature definitions in \texttt{src/unmix.py}).}
+  \label{fig:resp}
+\end{figure}
+
+\paragraph{Real cases.}
+Figure~\ref{fig:cases} shows the three highest-scoring windows (excluding St Francis and Riy Banks) and the three windows with the largest received-energy contrast that the model did \emph{not} flag. The flagged windows (St Croix 1~May 2024, Saldanha Bay 16~Mar 2023, Durban 19~Nov 2025) show a short broadband event rising above 250~Hz, a pattern compatible with a passing source. The unflagged high-contrast windows are single-minute spikes of 49--73~dB over the window median (Fish Hoek, Richards Bay twice) that the baseline scores at $\approx1.0$; they look more like instrument or transient artefacts than a passage, and the model gives them $<0.01$. We have \emph{no} independent evidence (AIS, port logs, imagery, field notes) for any of these windows, so none is claimed to be a vessel; the acoustics support only ``candidate transient pattern''. Window identifiers are in \texttt{reports/real\_eval/fig10\_case\_windows.json}.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig10_real_cases_model_vs_baseline.png}
+  \caption{Real 15-minute windows (export dB, relative; export clock; bands 31.6~Hz--7.9~kHz). Top row: highest model scores outside the two over-flagged sites. Bottom row: highest received-energy contrast among unflagged windows. Titles give model share, received-energy-excess baseline and peak-to-median contrast. None is independently confirmed as a vessel.}
+  \label{fig:cases}
+\end{figure}
+
+\section*{7. Negative results and the validation--public gap}
+\paragraph{v7: a more realistic mixer did not help.}
+On a replay of the old mixer (site$\times$vessel, seeds 2027 / 3031), the v7 recipe scored $0.880$ / $0.876$ (tuned in place) against $0.888$ / $0.891$ for the old-mixer v6 model, i.e.\ $0.008$--$0.016$ worse, and its nested scores were also lower ($0.879$ / $0.866$ vs $0.882$ / $0.885$). On its \emph{own} mixer v7 beat a transferred v6 by about $0.04$ ($0.843$/$0.848$ vs $0.799$/$0.805$), which shows only that the two mixers pose different problems. Two seeds also disagreed in level (mean prediction on Test 0.234 vs 0.210), so v7 was not uploaded.
+
+\paragraph{v9: better validation, worse leaderboard.}
+v9 beat v6 on every validation view we had: pooled $0.8897$ vs $0.8857$ (seed 2027) and $0.8889$ vs $0.8831$ (3031); nested $0.8814$ vs $0.8795$ and $0.8792$ vs $0.8751$; and on the harder v7-style mixer $0.826$ vs $0.814$ and $0.842$ vs $0.819$. Its public score was nevertheless \emph{lower}: $0.7857$ vs $0.7971$ (one upload; $\Delta=-0.011$). The gains were small relative to fold variation (worst fold $\approx0.83$; fold-to-fold standard deviation of $1-\mathrm{RMSE}$ was $0.03$--$0.05$ for v3/v4), and the nested validation gain is only $0.002$--$0.004$. We do not know the cause. Candidate explanations, none tested: (i)~the organisers' additions differ from every synthetic family we built, so improving fit to our families can trade off against transfer; (ii)~v9 predicts larger shares on Test (mean 0.26, 14\% zeros) than v6 (0.225, 18.7\%); if the true shares do not match them the extra mass is penalised, but we cannot check this without labels; (iii)~the public split is a $\sim$30\% subsample, so differences of $\sim0.01$ may be partly noise. The practical lesson is that validation gains below $\sim0.01$ on self-made mixtures should not be trusted without an independent check. Interestingly, v6 transferred to the v7-style mixer scores $\approx0.80$, close to its public score, whereas on the old mixer it scores $0.88$; this is a post-hoc observation, and v9's behaviour (better on both mixers, worse publicly) shows that neither mixer predicts the public ordering reliably.
+
+\paragraph{v10: CNN on a richer simulator, public 0.6731.}
+The v10 CNN scored $0.925$ / $0.922$ on our period hold-out (last 30\% of each site's windows, with and without unseen hulls), against $0.708$ for a constant, and its site-held-out scores were about $0.79$--$0.83$. Its public score was $0.673134678$, below the constant benchmark ($0.7539$) and far below v6 ($0.7971$). To explain this we built a \emph{pessimistic validation}: five site-held-out folds crossed with several simulators. OLD\_T is the v3--v9 mixer, OLD\_A the same with a-priori priors, V10 the v10 simulator, STRESS adds a station-like spectral shift of the background, and BUSY puts an uncontrolled vessel passage into 50\% of backgrounds (denominator only, thread 36438); BUSY2 is a harder variant with one or two such passages and a station shift. Simulators that change only priors, missingness, channel or station spectra do not reproduce v10 $\ll$ v6. BUSY does (Table~\ref{tab:pessim}): the v10 CNN replica scores $0.651$ there against $0.760$ for the v6 replica, and BUSY also keeps the public order v4 $<$ v5 $<$ v6. Our diagnosis is that real ship passages already present in the background recordings were counted by the v10 model as added energy. This is an explanation from our own simulations plus public scores of complete submissions; we cannot verify it on the hidden test labels. A secondary factor is that the v10 share prior was heavier than the public split suggests (a constant $0.1$ scores $0.704$ on V10 mixtures but $0.754$ publicly).
+
+\begin{table}[t]
+\centering
+\caption{Pessimistic validation, site-held-out, all folds, $1-\mathrm{RMSE}$ (frozen recipes; \texttt{reports/pessim/table\_v11.json} and submission log). Replicas rebuild earlier recipes. v11A/v11B were not uploaded. Public column from Table~\ref{tab:public}.}
+\label{tab:pessim}
+{\small
+\begin{tabular}{lcccccc}
+\toprule
+Model & OLD\_T & OLD\_A & V10 & STRESS & BUSY & Public \\
+\midrule
+Constant 0.1 & 0.781 & 0.756 & 0.704 & 0.832 & 0.768 & 0.7539 \\
+v4 replica & 0.905 & 0.902 & 0.770 & 0.853 & 0.735 & 0.7756 \\
+v5 replica & 0.904 & 0.899 & 0.768 & 0.859 & 0.757 & 0.7958 \\
+v6 replica & 0.900 & 0.895 & 0.766 & 0.857 & 0.760 & 0.7971 \\
+v10 replica (CNN) & 0.847 & 0.845 & 0.841 & 0.811 & 0.651 & 0.6731 \\
+v11A (compliant v6 equivalent) & 0.895 & 0.892 & 0.777 & 0.862 & 0.770 & --- \\
+v11B (busy-background) & 0.854 & 0.840 & 0.766 & 0.863 & 0.789 & --- \\
+v12 & 0.861 & 0.847 & 0.764 & 0.867 & 0.797 & 0.8093 \\
+v13 & 0.868 & 0.854 & 0.761 & 0.869 & 0.799 & 0.8094 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{v11B, v12 and v13: training on busy backgrounds.}
+Models trained with uncontrolled passages in the background learn to discount energy that is not the controlled addition. v11B raised the BUSY score from $0.760$ (v6 replica) to $0.789$ but lost on clean backgrounds (OLD\_A $0.840$ vs $0.895$). v12, which adds union-trained LightGBM models, improved on v11B on every simulator in Table~\ref{tab:pessim} and scored $0.809275019$ publicly (rank 262), supporting the busy-background explanation. v13 adds station-augmented busy mixtures and scored $0.809408721$ (rank 261), only $0.00013$ above v12; its validation gain over v12 is also small ($+0.002$ on BUSY) and concentrated in the hardest fold, and part of its STRESS gain may be optimistic because its augmentation overlaps the STRESS shift. Other ideas tried without gain included isotonic calibration, adding the CNN to the blend, and a lower share prior. Within the rules, this family of models appears to have little room left.
+
+\FloatBarrier
+
+\section*{8. Interpretation and limitations}
+\textbf{What the evidence supports.} (1)~A relative, site-level description of mid-high activity and its coverage. (2)~On synthetic mixtures, a spectral-composition estimator recovers a substantial part of the added energy share ($\approx0.88$ vs $0.78$ for a constant) and beats a received-energy baseline. (3)~On real windows from unseen sites, the same model is mostly quiet (4.1\% of windows flagged when pooling eight of the ten sites; 0.5--9.2\% per site) and ignores single-minute spikes that fool the baseline. \textbf{What it does not support.} The model is a share estimator trained on our own synthetic family; its flag rate on real data is not a vessel rate. At St Francis and Riy Banks it fails (75\% and 49\% flagged), most likely because loud, variable broadband sites resemble the training additions in the features that carry skill; the St~Francis fold was already the weakest synthetic fold. Because shuffling minutes does not hurt, the model cannot yet claim to use passage \emph{dynamics}. Missing first and last minutes are handled by interpolation and an edge feature, but an onset wholly outside the window is invisible; windows with no quiet minutes are underestimated. Timestamps are an unverified export clock, absolute pressure is uncalibrated, and we provide no vessel-number or size estimates, because we have no independent validation for them. \textbf{Evidence that would strengthen the conclusions:} timestamped AIS or port records with a validated clock for held-out sites; calibrated hydrophone sensitivities; a few labelled real passages; and a held-out ``organiser-like'' mixer to arbitrate between mixers. The BUSY explanation of v10 and of the v12/v13 gains rests on our own simulations and public scores only; the hidden labels could reveal a different cause.
+
+\section*{9. Reproducibility, licences and disclosure}
+\textbf{Code} (\texttt{code\_bundle.zip}): \texttt{src/} (data conversion, mixers, features, models, v9 and the real-window analysis \texttt{sa\_real\_eval.py}), \texttt{writeup/code/} (maps, figure and table scripts), \texttt{reports/} (metrics JSON, logs, per-site and per-window results, submission log) and a README with the run order, expected outputs and runtimes (about 8~min per v9 seed, about 2~min for the real-window analysis on 8 CPU cores). All randomness is seeded (42; v9 seeds 2027, 3031). \textbf{Dependencies} (Python 3.13.5): numpy 2.5.5, pandas 3.x, pyarrow 26.0.1, scipy 1.18.1, scikit-learn 1.9.1, LightGBM 4.7.0, XGBoost 3.4.1, CatBoost 1.2.10, matplotlib 3.11.2 (\texttt{requirements.txt}); \texttt{remotezip} is needed only to re-fetch the extra VTUAD clips. \textbf{Data:} the SA parquet files are the organisers' release and are not redistributed; VTUAD v1.3.2 is CC~BY~4.0 (SHA-256 sums and clip identifiers in the manifest); no HearMyShip data were used. The bundle also contains the v10--v13 code (\texttt{train\_v10.py}, \texttt{train\_v10\_cnn.py}, \texttt{pessim*.py}, \texttt{make\_v11.py}, \texttt{make\_v12.py}, \texttt{make\_v13.py}) and the 509-clip VTUAD band-energy table. \textbf{Leaderboard record:} ten uploads in total up to 10 December 2026 (200 allowed); public scores in Tables~\ref{tab:val} and~\ref{tab:public} are copied from the submission log. Compliance of v3--v9 is discussed in \S2. \textbf{Tools:} the analysis, code and a first text draft were produced with AI coding assistance under the author's direction; the author reviewed the results and takes responsibility for them.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\clearpage
+\appendix
+\section*{Appendix: supplementary figures}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig03_diurnal_relative_activity.png}
+  \caption{Diurnal median and interquartile range of mid-high relative activity per site. Horizontal axis: hour of the export clock, not a verified local time.}
+\end{figure}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig07_uncertainty_missingness.png}
+  \caption{Duration screening (55~s threshold), fraction of finite bands and the Richards Bay $-156.5$~dB sentinel count. Short and sentinel rows are excluded from activity medians.}
+\end{figure}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig08_burst_structure_cape_riy.png}
+  \caption{Cape Recife and Riy Banks over three export-clock days from 5 March 2024, showing the $\sim$12-minute burst sampling used in training windows.}
+\end{figure}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig02_coverage_by_site.png}
+  \caption{Archive size by site (grey: all rows; blue: QC subset).}
+\end{figure}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig04_seasonal_heatmap.png}
+  \caption{Month-of-year median mid-high relative activity; blank cells have fewer than 200 QC minutes.}
+\end{figure}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig05_typical_spectra_by_site.png}
+  \caption{Median third-octave spectra (QC minutes) per site, export dB (relative).}
+\end{figure}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig06_example_sa_windows.png}
+  \caption{Earlier example windows: quieter versus high mid-high-contrast 15-minute windows (export dB, relative; axes: minute in window, band index 31.6~Hz--7.9~kHz). Selected independently of \texttt{Test.csv}; not independently sighted vessels.}
+\end{figure}
+
+\end{document}
